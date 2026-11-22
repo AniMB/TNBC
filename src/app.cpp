@@ -11,12 +11,14 @@
 #include "../include/patient_monitor/profile_map.h"
 #include "../config/defaults.h"
 
+
 #if defined(ARDUINO) || defined(__arm__)
 #include <Arduino.h>
 #include <FreeRTOS.h>
 #include <task.h>
 #include <queue.h>
 #include <semphr.h>
+#include "../config/pins.h"
 #endif
 
 namespace patient_monitor {
