@@ -2,6 +2,17 @@
 
 namespace patient_monitor {
 
+static int32_t decodeSigned24(const uint8_t* data) {
+    int32_t value =
+        (static_cast<int32_t>(data[0]) << 16) |
+        (static_cast<int32_t>(data[1]) << 8) |
+         static_cast<int32_t>(data[2]);
+
+    return (value & 0x800000)
+        ? value - 0x1000000
+        : value;
+}
+
 EcgRingBuffer::EcgRingBuffer(size_t capacity)
     : capacity_(capacity > 0 ? capacity : 256),
       head_(0),
@@ -66,13 +77,17 @@ void EcgTask::step() {
     if (spi_bus_.lock(10)) {
         uint8_t tx[6] = {0};
         uint8_t rx[6] = {0};
-        spi_bus_.transfer(0xFF, tx, rx, sizeof(tx));
+        const bool ok =
+            spi_bus_.transfer(0xFF, tx, rx, sizeof(tx));
+
         spi_bus_.unlock();
+
+        if (!ok) return;
 
         EcgFrame frame;
         frame.envelope = SampleEnvelope(1, 1, 1000 * sequence_, sequence_, QualityFlags::VALID | QualityFlags::SYNTHETIC_MOCK);
-        frame.channel1_raw = (static_cast<int32_t>(rx[0]) << 16) | (static_cast<int32_t>(rx[1]) << 8) | rx[2];
-        frame.channel2_raw = (static_cast<int32_t>(rx[3]) << 16) | (static_cast<int32_t>(rx[4]) << 8) | rx[5];
+        frame.channel1_raw = decodeSigned24(&rx[0]);
+        frame.channel2_raw = decodeSigned24(&rx[3]);
         frame.status_word = 0;
 
         ring_buffer_.push(frame);
