@@ -23,6 +23,7 @@ private:
     StatusSnapshot current_snapshot_;
     uint64_t last_ecg_update_us_;
     uint64_t last_spo2_update_us_;
+    EcgProcessor ecg_processor_;
 };
 
 void startStatusTask(void* pvParameters);
