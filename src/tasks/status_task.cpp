@@ -8,13 +8,18 @@ StatusTask::StatusTask()
       last_spo2_update_us_(0) {}
 
 void StatusTask::updateEcgMetric(const EcgFrame& frame) {
-    if (frame.envelope.quality_flags & QualityFlags::VALID) {
-        current_snapshot_.heart_rate_valid = true;
-        current_snapshot_.heart_rate_bpm = 72;
-    } else {
-        current_snapshot_.heart_rate_valid = false;
-    }
-    last_ecg_update_us_ = frame.envelope.monotonic_timestamp_us;
+    const auto result = ecg_processor_.onSample(frame);
+
+    current_snapshot_.heart_rate_valid =
+        result.valid && !result.synthetic;
+
+    current_snapshot_.heart_rate_bpm =
+        current_snapshot_.heart_rate_valid
+        ? result.bpm : 0;
+
+    last_ecg_update_us_ =
+        current_snapshot_.heart_rate_valid
+        ? result.peak_us : 0;
 }
 
 void StatusTask::updateSpo2Metric(const Spo2Sample& sample) {
