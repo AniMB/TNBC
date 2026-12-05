@@ -126,7 +126,10 @@ bool test_status_task() {
     EcgFrame f;
     f.envelope = SampleEnvelope(1, 1, 1000, 1, QualityFlags::VALID);
     status.updateEcgMetric(f);
-    TEST_ASSERT(status.getSnapshot().heart_rate_valid, "Heart rate should be valid after valid ECG frame");
+    TEST_ASSERT(!status.getSnapshot().heart_rate_valid,
+    "Heart rate must remain invalid without a configured R-peak detector");
+    TEST_ASSERT(status.getSnapshot().heart_rate_bpm == 0,
+    "Invalid heart rate must not publish a BPM value");
 
     Spo2Sample s_invalid;
     s_invalid.envelope = SampleEnvelope(1, 1, 1000, 1, QualityFlags::VALID);
