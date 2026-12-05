@@ -1,4 +1,5 @@
 #include "../../include/patient_monitor/ecg_task.h"
+#include "../../config/defaults.h"
 
 namespace patient_monitor {
 
