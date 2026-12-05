@@ -18,7 +18,7 @@
 #include <task.h>
 #include <queue.h>
 #include <semphr.h>
-#include "../config/pins.h"
+// #include "../config/pins.h"
 #endif
 
 namespace patient_monitor {
