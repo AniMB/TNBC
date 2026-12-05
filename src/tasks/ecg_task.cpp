@@ -72,29 +72,37 @@ void EcgTask::step() {
     if (!drdy_signaled_) {
         return;
     }
+
     drdy_signaled_ = false;
 
-const uint32_t seq = sequence_++;
+    const uint32_t seq = sequence_++;
 
-if (!spi_bus_.lock(10)) return;
-        uint8_t tx[6] = {0};
-        uint8_t rx[6] = {0};
-        const bool ok =
-            spi_bus_.transfer(0xFF, tx, rx, sizeof(tx));
+    if (!spi_bus_.lock(10)) return;
 
-        spi_bus_.unlock();
+    uint8_t tx[6] = {0};
+    uint8_t rx[6] = {0};
 
-        if (!ok) return;
+    const bool ok =
+        spi_bus_.transfer(0xFF, tx, rx, sizeof(tx));
 
-        EcgFrame frame;
-        frame.envelope = SampleEnvelope(1, 1, 1000 * sequence_, sequence_, QualityFlags::VALID | QualityFlags::SYNTHETIC_MOCK);
-        frame.channel1_raw = decodeSigned24(&rx[0]);
-        frame.channel2_raw = decodeSigned24(&rx[3]);
-        frame.status_word = 0;
+    spi_bus_.unlock();
 
-        ring_buffer_.push(frame);
-        sequence_++;
-    }
+    if (!ok) return;
+
+    EcgFrame frame;
+
+    frame.envelope = SampleEnvelope(
+        1, 1,
+        (1000000ULL / config::MOCK_ECG_SAMPLE_RATE_HZ) * seq,
+        seq,
+        QualityFlags::VALID | QualityFlags::SYNTHETIC_MOCK
+    );
+
+    frame.channel1_raw = decodeSigned24(&rx[0]);
+    frame.channel2_raw = decodeSigned24(&rx[3]);
+    frame.status_word = 0;
+
+    ring_buffer_.push(frame);
 }
 
 void startEcgTask(void* /*pvParameters*/) {
