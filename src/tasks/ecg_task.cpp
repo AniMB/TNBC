@@ -74,7 +74,9 @@ void EcgTask::step() {
     }
     drdy_signaled_ = false;
 
-    if (spi_bus_.lock(10)) {
+const uint32_t seq = sequence_++;
+
+if (!spi_bus_.lock(10)) return;
         uint8_t tx[6] = {0};
         uint8_t rx[6] = {0};
         const bool ok =
