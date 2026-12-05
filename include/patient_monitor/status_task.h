@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include "status_snapshot.h"
 #include "patient_session.h"
+#include "ecg_processor.h"
 
 namespace patient_monitor {
 
