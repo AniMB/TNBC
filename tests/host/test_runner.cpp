@@ -10,13 +10,17 @@
 #include "../../include/patient_monitor/profile_map.h"
 #include "../../include/patient_monitor/status_snapshot.h"
 #include "../../include/patient_monitor/spi_bus.h"
+#include "../../include/patient_monitor/i2c_bus.h"
+#include "../../include/patient_monitor/uart_bus.h"
 #include "../../include/patient_monitor/bp.h"
 #include "../../include/patient_monitor/app.h"
 #include "../../include/patient_monitor/ecg_task.h"
 #include "../../include/patient_monitor/spo2_task.h"
+#include "../../include/patient_monitor/display_task.h"
 #include "../../include/patient_monitor/status_task.h"
 #include "../../include/patient_monitor/power_task.h"
 #include "../../include/patient_monitor/sd_task.h"
+#include "../../config/pins.h"
 
 using namespace patient_monitor;
 
@@ -102,17 +106,55 @@ bool test_ecg_ring_buffer() {
     return true;
 }
 
-bool test_spo2_task() {
-    Spo2Task spo2;
-    TEST_ASSERT(spo2.getSampleCount() == 0, "Initial sample count must be 0");
+class TestI2cBus : public II2cBus {
+public:
+    bool begin() override { begun_ = true; return true; }
+    bool lock(uint32_t /*timeout_ms*/ = 100) override {
+        if (!begun_ || locked_) return false;
+        locked_ = true;
+        return true;
+    }
+    void unlock() override { locked_ = false; }
+    bool writeRegister(uint8_t /*dev_addr*/, uint8_t /*reg*/, const uint8_t* /*data*/, size_t /*len*/) override {
+        return begun_ && locked_;
+    }
+    bool readRegister(uint8_t /*dev_addr*/, uint8_t /*reg*/, uint8_t* data, size_t len) override {
+        if (!begun_ || !locked_ || !data || len < 6) return false;
+        // Deterministic 18-bit optical sensor raw register payload
+        data[0] = 0x01; data[1] = 0x23; data[2] = 0x45;
+        data[3] = 0x02; data[4] = 0x34; data[5] = 0x56;
+        return true;
+    }
 
+private:
+    bool begun_ = false;
+    bool locked_ = false;
+};
+
+bool test_spo2_task() {
+    HardwareI2cBus hw_i2c;
+    TEST_ASSERT(hw_i2c.begin(), "HardwareI2cBus begin must succeed");
+    TEST_ASSERT(hw_i2c.getSdaPin() == pins::I2C_SDA_PIN, "I2C SDA pin must match pins.h");
+    TEST_ASSERT(hw_i2c.getSclPin() == pins::I2C_SCL_PIN, "I2C SCL pin must match pins.h");
+
+    Spo2Task hw_spo2(hw_i2c);
+    TEST_ASSERT(hw_spo2.getDeviceAddr() == pins::SPO2_I2C_ADDR, "SpO2 I2C address must match pins.h");
+    TEST_ASSERT(hw_spo2.getIntPin() == pins::SPO2_INT_PIN, "SpO2 INT pin must match pins.h");
+    hw_spo2.step();
+    TEST_ASSERT(hw_spo2.getSampleCount() == 0, "Without physical I2C sensor, no fake sample may be generated");
+    TEST_ASSERT(hw_spo2.getReadErrorCount() == 1, "Read error count must increment when I2C read fails");
+
+    TestI2cBus test_i2c;
+    TEST_ASSERT(test_i2c.begin(), "TestI2cBus begin");
+    Spo2Task spo2(test_i2c);
     spo2.step();
-    TEST_ASSERT(spo2.getSampleCount() == 1, "Sample count must be 1 after one step");
+    TEST_ASSERT(spo2.getSampleCount() == 1, "Sample count must be 1 after valid I2C read");
 
     Spo2Sample sample;
     TEST_ASSERT(spo2.getLatestSample(sample), "getLatestSample should succeed");
-    TEST_ASSERT(sample.envelope.quality_flags & QualityFlags::SYNTHETIC_MOCK, "Must have SYNTHETIC_MOCK flag");
-    TEST_ASSERT(sample.confidence_percent >= 90, "Confidence check");
+    TEST_ASSERT((sample.envelope.quality_flags & QualityFlags::SYNTHETIC_MOCK) == 0, "Must not set SYNTHETIC_MOCK flag");
+    TEST_ASSERT((sample.envelope.quality_flags & QualityFlags::VALID) != 0, "Must have VALID flag");
+    TEST_ASSERT(sample.confidence_percent == 100, "Confidence check");
 
     return true;
 }
@@ -146,18 +188,38 @@ bool test_status_task() {
     return true;
 }
 
+class FaultInjectedBpDriver : public HardwareBpDriver {
+public:
+    bool hasHardwareFault() override {
+        return fault_tripped_ || HardwareBpDriver::hasHardwareFault();
+    }
+    void setFaultTripped(bool tripped) {
+        fault_tripped_ = tripped;
+        if (tripped) {
+            emergencyDeflate();
+        }
+    }
+private:
+    bool fault_tripped_ = false;
+};
+
 bool test_bp_safety_invariants() {
-    MockBpHardware bp;
-    bp.initialize();
+    FaultInjectedBpDriver bp;
+    TEST_ASSERT(bp.getPumpPin() == pins::BP_PUMP_ENABLE_PIN, "BP pump pin must match pins.h");
+    TEST_ASSERT(bp.getValvePin() == pins::BP_VALVE_RELEASE_PIN, "BP valve pin must match pins.h");
+    TEST_ASSERT(bp.getFaultPin() == pins::BP_FAULT_SENSE_PIN, "BP fault pin must match pins.h");
+    TEST_ASSERT(bp.getPressureAdcPin() == pins::BP_PRESSURE_ADC_PIN, "BP pressure ADC pin must match pins.h");
+
+    TEST_ASSERT(bp.initialize(), "HardwareBpDriver initialize must succeed");
     TEST_ASSERT(!bp.isPumpOn(), "Pump must be OFF after init");
     TEST_ASSERT(bp.isValveOpen(), "Valve must be OPEN (deflated) after init");
 
-    bp.tripFault(true);
+    bp.setFaultTripped(true);
     TEST_ASSERT(!bp.setPump(true), "Cannot turn on pump while hardware fault is tripped");
     TEST_ASSERT(!bp.isPumpOn(), "Pump must remain OFF");
     TEST_ASSERT(bp.isValveOpen(), "Valve must remain OPEN");
 
-    bp.tripFault(false);
+    bp.setFaultTripped(false);
     TEST_ASSERT(bp.setPump(true), "Set pump ON should succeed when no fault");
     TEST_ASSERT(bp.isPumpOn(), "Pump is ON");
 
@@ -287,15 +349,61 @@ bool test_sd_task_session_isolation() {
 
 bool test_power_task() {
     PowerTask power;
-    power.setSimulatedMillivolts(3800);
-    power.step();
+    TEST_ASSERT(power.getBatteryAdcPin() == pins::BATTERY_ADC_PIN, "Battery ADC pin must match pins.h");
+    power.evaluateMillivolts(3800);
     TEST_ASSERT(!power.isBatteryCritical(), "3800mV is not critical");
     TEST_ASSERT(power.getBatteryPercent() == 85, "Percent check");
 
-    power.setSimulatedMillivolts(3200);
-    power.step();
+    power.evaluateMillivolts(3200);
     TEST_ASSERT(power.isBatteryCritical(), "3200mV must trigger critical battery");
     TEST_ASSERT(power.getBatteryPercent() == 5, "Percent should reflect critical low");
+
+    return true;
+}
+
+bool test_hardware_bus_wiring() {
+    HardwareSpiBus spi;
+    TEST_ASSERT(spi.getSckPin() == pins::SPI_SCK_PIN, "SPI SCK pin must match pins.h");
+    TEST_ASSERT(spi.getMosiPin() == pins::SPI_MOSI_PIN, "SPI MOSI pin must match pins.h");
+    TEST_ASSERT(spi.getMisoPin() == pins::SPI_MISO_PIN, "SPI MISO pin must match pins.h");
+    TEST_ASSERT(spi.registerCsPin(pins::ECG_CS_PIN), "Register ECG CS pin");
+    TEST_ASSERT(spi.registerCsPin(pins::DISPLAY_CS_PIN), "Register Display CS pin");
+    TEST_ASSERT(spi.registerCsPin(pins::SD_CS_PIN), "Register SD CS pin");
+    TEST_ASSERT(spi.begin(), "SPI begin must succeed");
+
+    uint8_t dummy_tx[2] = {0xAA, 0x55};
+    TEST_ASSERT(!spi.transfer(pins::ECG_CS_PIN, dummy_tx, nullptr, 2), "SPI transfer must fail when unlocked");
+    TEST_ASSERT(spi.lock(10), "SPI lock must succeed");
+    TEST_ASSERT(!spi.lock(10), "Re-entrant SPI lock must fail");
+    TEST_ASSERT(!spi.transfer(0xFF, dummy_tx, nullptr, 2), "SPI transfer with unassigned CS 0xFF must fail");
+    TEST_ASSERT(spi.transfer(pins::ECG_CS_PIN, dummy_tx, nullptr, 2), "SPI transfer with ECG CS pin must succeed");
+    spi.unlock();
+
+    EcgRingBuffer ring(8);
+    EcgTask ecg(spi, ring);
+    TEST_ASSERT(ecg.getCsPin() == pins::ECG_CS_PIN, "EcgTask CS pin must match pins.h");
+    ecg.onDataReady();
+    ecg.step();
+    TEST_ASSERT(ring.size() == 1, "EcgTask step should push 1 frame after DRDY");
+    EcgFrame frame;
+    TEST_ASSERT(ring.pop(frame), "Pop ECG frame");
+    TEST_ASSERT((frame.envelope.quality_flags & QualityFlags::SYNTHETIC_MOCK) == 0, "ECG frame must not have SYNTHETIC_MOCK");
+
+    DisplayTask display(spi);
+    TEST_ASSERT(display.getCsPin() == pins::DISPLAY_CS_PIN, "Display CS pin must match pins.h");
+    TEST_ASSERT(display.getDcPin() == pins::DISPLAY_DC_PIN, "Display DC pin must match pins.h");
+    TEST_ASSERT(display.getResetPin() == pins::DISPLAY_RESET_PIN, "Display RESET pin must match pins.h");
+    StatusSnapshot snap;
+    display.step(snap, false);
+    TEST_ASSERT(display.getRenderCount() == 1, "Display render count must increment");
+
+    SdSpiStorageBackend sd_spi(spi);
+    TEST_ASSERT(sd_spi.getCsPin() == pins::SD_CS_PIN, "SD CS pin must match pins.h");
+
+    HardwareUartBus uart;
+    TEST_ASSERT(uart.getRxPin() == pins::UART_RX_PIN, "UART RX pin must match pins.h");
+    TEST_ASSERT(uart.getTxPin() == pins::UART_TX_PIN, "UART TX pin must match pins.h");
+    TEST_ASSERT(uart.begin(), "UART begin must succeed");
 
     return true;
 }
@@ -314,6 +422,7 @@ int main() {
     RUN_TEST(test_profile_button_controller);
     RUN_TEST(test_sd_task_session_isolation);
     RUN_TEST(test_power_task);
+    RUN_TEST(test_hardware_bus_wiring);
 
     std::cout << "==========================================================" << std::endl;
     std::cout << "Test Summary: " << g_tests_passed << " / " << g_tests_run << " tests passed." << std::endl;

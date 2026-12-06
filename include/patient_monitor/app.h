@@ -5,6 +5,8 @@
 #include "events.h"
 #include "status_snapshot.h"
 #include "spi_bus.h"
+#include "i2c_bus.h"
+#include "uart_bus.h"
 #include "bp.h"
 
 namespace patient_monitor {
@@ -36,6 +38,8 @@ private:
 bool initialize();
 ModeCoordinator& getModeCoordinator();
 ISpiBus& getSharedSpiBus();
+II2cBus& getSharedI2cBus();
+IUartBus& getSharedUartBus();
 IBpHardware& getBpHardware();
 
 // Hardware ISR callbacks (strictly minimal: signal edge or task notification, no lengthy work)

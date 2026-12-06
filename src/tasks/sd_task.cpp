@@ -157,6 +157,89 @@ bool SdTask::writeEvent(const DeviceEvent& event) {
     return false;
 }
 
+SdSpiStorageBackend::SdSpiStorageBackend(ISpiBus& spi_bus, uint8_t cs_pin)
+    : spi_bus_(spi_bus),
+      cs_pin_(cs_pin),
+      card_ready_(false),
+      active_patient_id_(0),
+      active_session_id_(0),
+      offsets_{} {}
+
+bool SdSpiStorageBackend::probeCardSpi() {
+    if (!spi_bus_.lock(20)) {
+        return false;
+    }
+
+    // Send SD SPI CMD0 (GO_IDLE_STATE) over ISpiBus with SD_CS_PIN
+    const uint8_t cmd0[6] = {0x40, 0x00, 0x00, 0x00, 0x00, 0x95};
+    uint8_t rx[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+    const bool tx_ok = spi_bus_.transfer(cs_pin_, cmd0, rx, sizeof(cmd0));
+
+    uint8_t r1 = 0xFF;
+    if (tx_ok) {
+        const uint8_t dummy = 0xFF;
+        for (int i = 0; i < 8; ++i) {
+            uint8_t resp = 0xFF;
+            if (spi_bus_.transfer(cs_pin_, &dummy, &resp, 1) && resp != 0xFF) {
+                r1 = resp;
+                break;
+            }
+        }
+    }
+
+    spi_bus_.unlock();
+    card_ready_ = tx_ok && (r1 == 0x01);
+    return card_ready_;
+}
+
+bool SdSpiStorageBackend::isCardPresent() {
+    return probeCardSpi();
+}
+
+bool SdSpiStorageBackend::openSessionDirectory(uint32_t patient_id, uint32_t session_id) {
+    if (patient_id == 0 || session_id == 0) {
+        return false;
+    }
+    active_patient_id_ = patient_id;
+    active_session_id_ = session_id;
+    for (size_t i = 0; i < 6; ++i) {
+        offsets_[i] = 0;
+    }
+    (void)probeCardSpi();
+    return true;
+}
+
+bool SdSpiStorageBackend::appendRecord(StreamType stream, const uint8_t* data, size_t length) {
+    if (!card_ready_ || !data || length == 0) {
+        return false;
+    }
+    if (!spi_bus_.lock(20)) {
+        return false;
+    }
+    const bool ok = spi_bus_.transfer(cs_pin_, data, nullptr, length);
+    spi_bus_.unlock();
+    if (!ok) {
+        return false;
+    }
+    const size_t idx = static_cast<size_t>(stream);
+    if (idx > 0 && idx <= 6) {
+        offsets_[idx - 1] += length;
+    }
+    return true;
+}
+
+bool SdSpiStorageBackend::sync() {
+    return card_ready_;
+}
+
+size_t SdSpiStorageBackend::getCurrentFileOffset(StreamType stream) {
+    const size_t idx = static_cast<size_t>(stream);
+    if (idx > 0 && idx <= 6) {
+        return offsets_[idx - 1];
+    }
+    return 0;
+}
+
 void startSdTask(void* /*pvParameters*/) {
 }
 

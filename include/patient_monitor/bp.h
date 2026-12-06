@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdint.h>
+#include "../../config/pins.h"
 #include "patient_session.h"
 
 namespace patient_monitor {
@@ -17,57 +18,38 @@ public:
     virtual void emergencyDeflate() = 0;
 };
 
-class MockBpHardware : public IBpHardware {
+/**
+ * Official hardware BP actuator and pressure driver wired to config/pins.h.
+ */
+class HardwareBpDriver : public IBpHardware {
 public:
-    MockBpHardware()
-        : pump_on_(false), valve_open_(true), simulated_pressure_(0), fault_tripped_(false) {}
+    HardwareBpDriver(uint8_t pump_pin = pins::BP_PUMP_ENABLE_PIN,
+                     uint8_t valve_pin = pins::BP_VALVE_RELEASE_PIN,
+                     uint8_t fault_pin = pins::BP_FAULT_SENSE_PIN,
+                     uint8_t pressure_adc_pin = pins::BP_PRESSURE_ADC_PIN);
 
-    bool initialize() override {
-        emergencyDeflate();
-        return true;
-    }
+    bool initialize() override;
+    int16_t readPressureMmhg() override;
+    bool setPump(bool enable) override;
+    bool setValve(bool open) override;
+    bool hasHardwareFault() override;
+    void emergencyDeflate() override;
 
-    int16_t readPressureMmhg() override {
-        return simulated_pressure_;
-    }
-
-    bool setPump(bool enable) override {
-        if (fault_tripped_ && enable) {
-            return false;
-        }
-        pump_on_ = enable;
-        return true;
-    }
-
-    bool setValve(bool open) override {
-        valve_open_ = open;
-        return true;
-    }
-
-    bool hasHardwareFault() override {
-        return fault_tripped_;
-    }
-
-    void emergencyDeflate() override {
-        pump_on_ = false;
-        valve_open_ = true;
-    }
-
-    void setSimulatedPressure(int16_t mmhg) { simulated_pressure_ = mmhg; }
-    void tripFault(bool tripped) {
-        fault_tripped_ = tripped;
-        if (tripped) {
-            emergencyDeflate();
-        }
-    }
     bool isPumpOn() const { return pump_on_; }
     bool isValveOpen() const { return valve_open_; }
+    uint8_t getPumpPin() const { return pump_pin_; }
+    uint8_t getValvePin() const { return valve_pin_; }
+    uint8_t getFaultPin() const { return fault_pin_; }
+    uint8_t getPressureAdcPin() const { return pressure_adc_pin_; }
 
 private:
+    uint8_t pump_pin_;
+    uint8_t valve_pin_;
+    uint8_t fault_pin_;
+    uint8_t pressure_adc_pin_;
     bool pump_on_;
     bool valve_open_;
-    int16_t simulated_pressure_;
-    bool fault_tripped_;
+    bool fault_latched_;
 };
 
 } // namespace patient_monitor

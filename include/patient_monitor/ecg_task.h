@@ -2,6 +2,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include "../../config/pins.h"
 #include "patient_session.h"
 #include "spi_bus.h"
 
@@ -32,17 +33,21 @@ private:
 
 class EcgTask {
 public:
-    EcgTask(ISpiBus& spi_bus, EcgRingBuffer& ring_buffer);
+    EcgTask(ISpiBus& spi_bus,
+            EcgRingBuffer& ring_buffer,
+            uint8_t cs_pin = pins::ECG_CS_PIN);
 
     void step();
     void onDataReady();
 
+    uint8_t getCsPin() const { return cs_pin_; }
     uint32_t getFrameSequence() const { return sequence_; }
     uint32_t getDroppedFrames() const { return ring_buffer_.getOverrunCount(); }
 
 private:
     ISpiBus& spi_bus_;
     EcgRingBuffer& ring_buffer_;
+    uint8_t cs_pin_;
     uint32_t sequence_;
     volatile bool drdy_signaled_;
 };

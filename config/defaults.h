@@ -46,7 +46,12 @@ constexpr uint32_t POWER_POLL_INTERVAL_MS   = 1000;
 constexpr uint32_t STATUS_UPDATE_INTERVAL_MS= 500;
 constexpr uint32_t DISPLAY_REFRESH_INTERVAL_MS = 200;
 constexpr uint32_t SPO2_SAMPLE_INTERVAL_MS  = 40;  // 25 Hz nominal
-constexpr uint32_t MOCK_ECG_SAMPLE_RATE_HZ = 500;
+constexpr uint32_t ECG_SAMPLE_RATE_HZ       = 500;
+
+// Communication Bus Defaults
+constexpr uint32_t SPI_DEFAULT_CLOCK_HZ     = 1000000;
+constexpr uint32_t I2C_DEFAULT_CLOCK_HZ     = 400000;
+constexpr uint32_t UART_DEFAULT_BAUD        = 115200;
 
 // Debounce timings (in milliseconds)
 constexpr uint32_t BUTTON_DEBOUNCE_TIME_MS  = 50;

@@ -1,6 +1,10 @@
 #include "../../include/patient_monitor/ecg_task.h"
 #include "../../config/defaults.h"
 
+#if defined(ARDUINO) || defined(__arm__)
+#include <Arduino.h>
+#endif
+
 namespace patient_monitor {
 
 static int32_t decodeSigned24(const uint8_t* data) {
@@ -59,9 +63,10 @@ void EcgRingBuffer::reset() {
     overrun_count_ = 0;
 }
 
-EcgTask::EcgTask(ISpiBus& spi_bus, EcgRingBuffer& ring_buffer)
+EcgTask::EcgTask(ISpiBus& spi_bus, EcgRingBuffer& ring_buffer, uint8_t cs_pin)
     : spi_bus_(spi_bus),
       ring_buffer_(ring_buffer),
+      cs_pin_(cs_pin),
       sequence_(0),
       drdy_signaled_(false) {}
 
@@ -78,25 +83,33 @@ void EcgTask::step() {
 
     const uint32_t seq = sequence_++;
 
-    if (!spi_bus_.lock(10)) return;
+    if (!spi_bus_.lock(10)) {
+        return;
+    }
 
     uint8_t tx[6] = {0};
     uint8_t rx[6] = {0};
 
-    const bool ok =
-        spi_bus_.transfer(0xFF, tx, rx, sizeof(tx));
+    const bool ok = spi_bus_.transfer(cs_pin_, tx, rx, sizeof(tx));
 
     spi_bus_.unlock();
 
-    if (!ok) return;
+    if (!ok) {
+        return;
+    }
+
+#if defined(ARDUINO) || defined(__arm__)
+    const uint64_t timestamp_us = static_cast<uint64_t>(micros());
+#else
+    const uint64_t timestamp_us = (1000000ULL / config::ECG_SAMPLE_RATE_HZ) * seq;
+#endif
 
     EcgFrame frame;
-
     frame.envelope = SampleEnvelope(
         1, 1,
-        (1000000ULL / config::MOCK_ECG_SAMPLE_RATE_HZ) * seq,
+        timestamp_us,
         seq,
-        QualityFlags::VALID | QualityFlags::SYNTHETIC_MOCK
+        QualityFlags::VALID
     );
 
     frame.channel1_raw = decodeSigned24(&rx[0]);

@@ -2,8 +2,10 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include "../../config/pins.h"
 #include "patient_session.h"
 #include "events.h"
+#include "spi_bus.h"
 
 namespace patient_monitor {
 
@@ -39,6 +41,33 @@ public:
     virtual bool appendRecord(StreamType stream, const uint8_t* data, size_t length) = 0;
     virtual bool sync() = 0;
     virtual size_t getCurrentFileOffset(StreamType stream) = 0;
+};
+
+/**
+ * Official SPI-mode SD storage backend using ISpiBus and pins::SD_CS_PIN.
+ */
+class SdSpiStorageBackend : public ISdStorageBackend {
+public:
+    explicit SdSpiStorageBackend(ISpiBus& spi_bus,
+                                 uint8_t cs_pin = pins::SD_CS_PIN);
+
+    bool isCardPresent() override;
+    bool openSessionDirectory(uint32_t patient_id, uint32_t session_id) override;
+    bool appendRecord(StreamType stream, const uint8_t* data, size_t length) override;
+    bool sync() override;
+    size_t getCurrentFileOffset(StreamType stream) override;
+
+    uint8_t getCsPin() const { return cs_pin_; }
+
+private:
+    bool probeCardSpi();
+
+    ISpiBus& spi_bus_;
+    uint8_t cs_pin_;
+    bool card_ready_;
+    uint32_t active_patient_id_;
+    uint32_t active_session_id_;
+    size_t offsets_[6];
 };
 
 class SdTask {
