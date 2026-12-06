@@ -5,7 +5,6 @@
 #include "../include/patient_monitor/bp.h"
 #include "../include/patient_monitor/ecg_task.h"
 #include "../include/patient_monitor/spo2_task.h"
-#include "../include/patient_monitor/ble_task.h"
 #include "../include/patient_monitor/display_task.h"
 #include "../include/patient_monitor/status_task.h"
 #include "../include/patient_monitor/power_task.h"
@@ -46,7 +45,6 @@ static HardwareUartBus s_uart_bus(
 static EcgRingBuffer s_ecg_ring_buffer(config::ECG_RING_BUFFER_CAPACITY);
 static EcgTask s_ecg_task(s_spi_bus, s_ecg_ring_buffer, pins::ECG_CS_PIN);
 static Spo2Task s_spo2_task(s_i2c_bus, pins::SPO2_I2C_ADDR, pins::SPO2_INT_PIN);
-static BleTask s_ble_task(pins::CONN_LED_PIN);
 static DisplayTask s_display_task(
     s_spi_bus,
     pins::DISPLAY_CS_PIN,
@@ -79,7 +77,6 @@ static TaskHandle_t s_handle_ecg_task    = nullptr;
 static TaskHandle_t s_handle_spo2_task   = nullptr;
 static TaskHandle_t s_handle_status_task = nullptr;
 static TaskHandle_t s_handle_power_task  = nullptr;
-static TaskHandle_t s_handle_ble_task    = nullptr;
 static TaskHandle_t s_handle_display_task= nullptr;
 static TaskHandle_t s_handle_sd_task     = nullptr;
 
@@ -96,15 +93,6 @@ static void spo2TaskWrapper(void* param) {
     while (true) {
         s_spo2_task.step();
         vTaskDelay(pdMS_TO_TICKS(config::SPO2_SAMPLE_INTERVAL_MS));
-    }
-}
-
-static void bleTaskWrapper(void* param) {
-    (void)param;
-    while (true) {
-        s_ble_task.step();
-        s_ble_task.transmitStatus(s_status_task.getSnapshot());
-        vTaskDelay(pdMS_TO_TICKS(50));
     }
 }
 
@@ -184,7 +172,6 @@ bool initialize() {
     s_display_task.initialize();
     s_spo2_task.initialize();
     s_power_task.initialize();
-    s_ble_task.initialize();
 
 #if defined(ARDUINO) || defined(__arm__)
     if (pins::STATUS_LED_PIN != 0xFF) {
@@ -213,10 +200,6 @@ bool initialize() {
     res = xTaskCreate(powerTaskWrapper, "Power", config::STACK_POWER_TASK, nullptr,
                       config::PRIORITY_POWER_TASK, &s_handle_power_task);
     if (res != pdPASS || s_handle_power_task == nullptr) return false;
-
-    res = xTaskCreate(bleTaskWrapper, "BLE", config::STACK_BLE_TASK, nullptr,
-                      config::PRIORITY_BLE_TASK, &s_handle_ble_task);
-    if (res != pdPASS || s_handle_ble_task == nullptr) return false;
 
     res = xTaskCreate(displayTaskWrapper, "Display", config::STACK_DISPLAY_TASK, nullptr,
                       config::PRIORITY_DISPLAY_TASK, &s_handle_display_task);

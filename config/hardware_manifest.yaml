@@ -62,13 +62,6 @@ subsystems:
     pin: "UNCONFIRMED - TODO(HARDWARE)"
     status: "UNCONFIRMED"
 
-  ble:
-    description: "Nordic BLE telemetry and control"
-    stack: "Adafruit Bluefruit nRF52"
-    service_uuid: "UNCONFIRMED - TODO(HARDWARE)"
-    auth_requirement: "Mandatory pairing/encryption before transmission"
-    status: "UNCONFIRMED"
-
   buttons:
     bp_trigger_button:
       pin: "UNCONFIRMED - TODO(HARDWARE)"

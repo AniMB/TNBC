@@ -3,7 +3,6 @@
 #include <task.h>
 #include <SPI.h>
 #include <Wire.h>
-#include <bluefruit.h>
 #include "include/patient_monitor/app.h"
 
 void setup() {

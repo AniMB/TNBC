@@ -20,7 +20,6 @@ constexpr uint32_t PRIORITY_ECG_TASK   = 4;
 constexpr uint32_t PRIORITY_SPO2_TASK  = 3;
 constexpr uint32_t PRIORITY_STATUS_TASK = 2;
 constexpr uint32_t PRIORITY_POWER_TASK  = 2;
-constexpr uint32_t PRIORITY_BLE_TASK    = 2;
 constexpr uint32_t PRIORITY_DISPLAY_TASK= 1;
 constexpr uint32_t PRIORITY_SD_TASK     = 1;
 
@@ -30,7 +29,6 @@ constexpr uint16_t STACK_ECG_TASK    = 512;
 constexpr uint16_t STACK_SPO2_TASK   = 384;
 constexpr uint16_t STACK_STATUS_TASK = 384;
 constexpr uint16_t STACK_POWER_TASK  = 256;
-constexpr uint16_t STACK_BLE_TASK    = 512;
 constexpr uint16_t STACK_DISPLAY_TASK= 512;
 constexpr uint16_t STACK_SD_TASK     = 768;
 

@@ -112,7 +112,6 @@ constexpr uint8_t BATTERY_ADC_PIN          = 28;   // P0.28 (A4) - Battery divid
 // 10. Status Indicator LEDs
 // ============================================================================
 constexpr uint8_t STATUS_LED_PIN           = 7;    // P0.07 - Onboard Blue LED (PIN_LED1)
-constexpr uint8_t CONN_LED_PIN             = 14;   // P0.14 - Onboard Red LED (PIN_LED2)
 
 } // namespace pins
 } // namespace patient_monitor
